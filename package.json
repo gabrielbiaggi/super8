@@ -1,0 +1,28 @@
+{
+    "name": "super8",
+    "version": "1.0.0",
+    "description": "Super8 - Analisador probabilístico para Mines",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "vite",
+        "build": "vite build",
+        "preview": "vite preview"
+    },
+    "dependencies": {
+        "@inertiajs/vue3": "^2.3.6",
+        "@vitejs/plugin-vue": "^6.0.3",
+        "laravel-echo": "^2.2.7",
+        "pusher-js": "^8.4.0",
+        "vue": "^3.5.26"
+    },
+    "devDependencies": {
+        "@tailwindcss/vite": "^4.1.18",
+        "concurrently": "^9.0.1",
+        "laravel-vite-plugin": "^2.0.0",
+        "tailwindcss": "^4.1.18",
+        "typescript": "^5.9.3",
+        "vite": "^7.0.7",
+        "vue-tsc": "^3.2.2"
+    }
+}

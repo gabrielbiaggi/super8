@@ -1498,4 +1498,3 @@ php artisan queue:work
 2. Configurar .env com PostgreSQL e Perplexity API
 3. Criar migrations e rodar migrate
 4. Implementar motor matematico completo
-5. Criar extensao e testar instalacao local

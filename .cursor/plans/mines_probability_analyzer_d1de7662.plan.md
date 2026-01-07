@@ -1,28 +1,28 @@
 ---
-name: Mines Probability Analyzer
-overview: Sistema completo de análise probabilística para o jogo Mines da Stake, composto por extensão de navegador (Chrome/Firefox), backend Laravel 11 com Reverb WebSocket, e dashboard Vue 3/Inertia com espelhamento DOM em tempo real e motor matemático avançado.
+name: Super8
+overview: Sistema de análise probabilística para Mines. Frontend 100% Vue 3/Inertia. Extensão Chrome para stake.bet.br e stake.com. Backend Laravel 12 com Reverb WebSocket. SQLite local temporário.
 todos:
   - id: setup-laravel
-    content: Criar projeto Laravel 11 com Inertia/Vue 3 e Reverb
-    status: pending
+    content: Criar projeto Laravel 12 com Inertia/Vue 3 e Reverb
+    status: done
   - id: math-engine
     content: Implementar ProbabilityEngine e MonteCarloSimulator
-    status: pending
+    status: done
     dependencies:
       - setup-laravel
   - id: browser-extension
     content: Criar extensao Chrome/Firefox com content script
-    status: pending
+    status: done
     dependencies:
       - setup-laravel
   - id: websocket-bridge
     content: Configurar Laravel Reverb e ponte WebSocket
-    status: pending
+    status: done
     dependencies:
       - setup-laravel
   - id: dashboard-ui
     content: Criar dashboard Vue 3 com GridClone e overlays
-    status: pending
+    status: done
     dependencies:
       - websocket-bridge
       - math-engine
@@ -50,19 +50,19 @@ flowchart TB
         Extension[Browser Extension]
         StakePage -->|MutationObserver| Extension
     end
-    
+
     subgraph BackendLayer [Laravel Backend]
         Reverb[Laravel Reverb WebSocket]
         MathEngine[Math Engine Service]
         GameState[Game State Repository]
     end
-    
+
     subgraph FrontendLayer [Dashboard Inertia]
         DOMClone[DOM Clone Renderer]
         ProbDisplay[Probability Overlay]
         SimEngine[Simulation Engine]
     end
-    
+
     Extension -->|WebSocket JSON| Reverb
     Reverb -->|Broadcast| DOMClone
     DOMClone --> ProbDisplay
@@ -74,7 +74,7 @@ flowchart TB
 
 ## Fase 1: Setup do Projeto Laravel
 
-### 1.1 Criar projeto Laravel 11 com Inertia/Vue 3
+### 1.1 Criar projeto Laravel 12 com Inertia/Vue 3
 
 ```bash
 composer create-project laravel/laravel mines-analyzer
@@ -83,8 +83,6 @@ composer require laravel/reverb inertiajs/inertia-laravel
 npm install @inertiajs/vue3 vue@3 @vitejs/plugin-vue
 php artisan reverb:install
 ```
-
-
 
 ### 1.2 Estrutura de Pastas Proposta
 
@@ -157,9 +155,9 @@ final class ProbabilityEngine
     {
         $remainingTiles = self::TOTAL_TILES - $gemsFound;
         $remainingGems = (self::TOTAL_TILES - $minesCount) - $gemsFound;
-        
+
         $probability = $remainingGems / $remainingTiles;
-        
+
         return new Probability($probability, $this->calculateConfidenceInterval($probability, $remainingTiles));
     }
 
@@ -171,14 +169,14 @@ final class ProbabilityEngine
     {
         $n = $state->gemsFound;
         $h = 1.0; // Intervalo
-        
+
         $sum = 0.0;
         for ($i = 0; $i <= $n; $i++) {
             $fi = $this->riskFunction($state->minesCount, $i);
             $weight = ($i === 0 || $i === $n) ? 1 : 2;
             $sum += $weight * $fi;
         }
-        
+
         return ($h / 2) * $sum;
     }
 
@@ -191,7 +189,7 @@ final class ProbabilityEngine
         $h = 0.0001;
         $rCurrent = $this->riskFunction($state->minesCount, $state->gemsFound);
         $rNext = $this->riskFunction($state->minesCount, $state->gemsFound + $h);
-        
+
         return ($rNext - $rCurrent) / $h;
     }
 
@@ -203,10 +201,10 @@ final class ProbabilityEngine
     {
         $pWin = $this->calculateNextMoveProbability($state->minesCount, $state->gemsFound)->value;
         $pLose = 1 - $pWin;
-        
+
         $utilityWin = $this->utilityFunction($betAmount * $multiplier);
         $utilityLose = $this->utilityFunction(-$betAmount);
-        
+
         return ($pWin * $utilityWin) + ($pLose * $utilityLose);
     }
 
@@ -219,7 +217,7 @@ final class ProbabilityEngine
         $b = $multiplier - 1;
         $p = $winProbability;
         $q = 1 - $p;
-        
+
         $kelly = ($b * $p - $q) / $b;
         return max(0, min($kelly, 0.25)); // Cap em 25% da banca
     }
@@ -248,8 +246,6 @@ final class ProbabilityEngine
 }
 ```
 
-
-
 ### 2.2 MonteCarloSimulator - Simulacao de Cenarios
 
 ```php
@@ -277,13 +273,13 @@ final class MonteCarloSimulator
         for ($i = 0; $i < $simulations; $i++) {
             $minePositions = $this->generateRandomMines($minesCount);
             $survived = $this->executeStrategy($targetMoves, $minePositions);
-            
+
             if ($survived) {
                 $wins++;
             } else {
                 $losses++;
             }
-            
+
             $results[] = $survived;
         }
 
@@ -322,11 +318,11 @@ final class MonteCarloSimulator
         $z = 1.96;
         $p = $wins / $total;
         $n = $total;
-        
+
         $denominator = 1 + ($z * $z / $n);
         $center = $p + ($z * $z / (2 * $n));
         $spread = $z * sqrt(($p * (1 - $p) / $n) + ($z * $z / (4 * $n * $n)));
-        
+
         return [
             'lower' => ($center - $spread) / $denominator,
             'upper' => ($center + $spread) / $denominator,
@@ -384,11 +380,16 @@ final class MonteCarloSimulator
   "background": {
     "service_worker": "background.js"
   },
-  "content_scripts": [{
-    "matches": ["*://stake.com/*/casino/games/mines*", "*://*.stake.com/*/casino/games/mines*"],
-    "js": ["content.js"],
-    "run_at": "document_idle"
-  }],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://stake.com/*/casino/games/mines*",
+        "*://*.stake.com/*/casino/games/mines*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
   "action": {
     "default_popup": "popup/index.html",
     "default_icon": "icon48.png"
@@ -396,17 +397,15 @@ final class MonteCarloSimulator
 }
 ```
 
-
-
 ### 3.2 Content Script - Captura DOM Read-Only
 
 ```javascript
 // browser-extension/content.js
-(function() {
-  'use strict';
+(function () {
+  "use strict";
 
   // Configuracao WebSocket para seu servidor Laravel Reverb
-  const WS_URL = 'ws://localhost:8080/app/mines-analyzer';
+  const WS_URL = "ws://localhost:8080/app/mines-analyzer";
   let socket = null;
   let reconnectAttempts = 0;
 
@@ -418,27 +417,27 @@ final class MonteCarloSimulator
     multiplier: '[data-testid="multiplier"], .multiplier-display',
     betAmount: '[data-testid="bet-amount"], input[name="betAmount"]',
     cashoutBtn: '[data-testid="cashout"], button:contains("Retirar")',
-    gameActive: '[data-testid="game-active"], .game-in-progress'
+    gameActive: '[data-testid="game-active"], .game-in-progress',
   };
 
   function connectWebSocket() {
     socket = new WebSocket(WS_URL);
-    
+
     socket.onopen = () => {
-      console.log('[MinesAnalyzer] Conectado ao servidor');
+      console.log("[MinesAnalyzer] Conectado ao servidor");
       reconnectAttempts = 0;
       startObserver();
     };
 
     socket.onclose = () => {
-      console.log('[MinesAnalyzer] Desconectado, reconectando...');
+      console.log("[MinesAnalyzer] Desconectado, reconectando...");
       if (reconnectAttempts < 5) {
         reconnectAttempts++;
         setTimeout(connectWebSocket, 2000 * reconnectAttempts);
       }
     };
 
-    socket.onerror = (err) => console.error('[MinesAnalyzer] Erro:', err);
+    socket.onerror = (err) => console.error("[MinesAnalyzer] Erro:", err);
   }
 
   function extractGridState() {
@@ -449,25 +448,41 @@ final class MonteCarloSimulator
     const state = {
       timestamp: Date.now(),
       tiles: [],
-      minesCount: parseInt(document.querySelector(SELECTORS.minesCount)?.value || '3'),
-      multiplier: parseFloat(document.querySelector(SELECTORS.multiplier)?.textContent || '1'),
-      betAmount: parseFloat(document.querySelector(SELECTORS.betAmount)?.value || '0'),
+      minesCount: parseInt(
+        document.querySelector(SELECTORS.minesCount)?.value || "3"
+      ),
+      multiplier: parseFloat(
+        document.querySelector(SELECTORS.multiplier)?.textContent || "1"
+      ),
+      betAmount: parseFloat(
+        document.querySelector(SELECTORS.betAmount)?.value || "0"
+      ),
       isActive: !!document.querySelector(SELECTORS.gameActive),
-      domSnapshot: grid.outerHTML // Para espelhamento completo
+      domSnapshot: grid.outerHTML, // Para espelhamento completo
     };
 
     tiles.forEach((tile, index) => {
       const classes = tile.className;
       const dataAttrs = { ...tile.dataset };
-      
+
       state.tiles.push({
         index,
         row: Math.floor(index / 5),
         col: index % 5,
-        isRevealed: classes.includes('revealed') || classes.includes('open') || dataAttrs.revealed === 'true',
-        isGem: classes.includes('gem') || classes.includes('diamond') || tile.querySelector('svg[class*="gem"]'),
-        isMine: classes.includes('mine') || classes.includes('bomb') || tile.querySelector('svg[class*="mine"]'),
-        isClickable: !tile.disabled && tile.getAttribute('aria-disabled') !== 'true'
+        isRevealed:
+          classes.includes("revealed") ||
+          classes.includes("open") ||
+          dataAttrs.revealed === "true",
+        isGem:
+          classes.includes("gem") ||
+          classes.includes("diamond") ||
+          tile.querySelector('svg[class*="gem"]'),
+        isMine:
+          classes.includes("mine") ||
+          classes.includes("bomb") ||
+          tile.querySelector('svg[class*="mine"]'),
+        isClickable:
+          !tile.disabled && tile.getAttribute("aria-disabled") !== "true",
       });
     });
 
@@ -476,10 +491,12 @@ final class MonteCarloSimulator
 
   function sendState(state) {
     if (socket && socket.readyState === WebSocket.OPEN && state) {
-      socket.send(JSON.stringify({
-        type: 'GAME_STATE_UPDATE',
-        payload: state
-      }));
+      socket.send(
+        JSON.stringify({
+          type: "GAME_STATE_UPDATE",
+          payload: state,
+        })
+      );
     }
   }
 
@@ -503,17 +520,17 @@ final class MonteCarloSimulator
           childList: true,
           subtree: true,
           attributes: true,
-          attributeFilter: ['class', 'data-revealed', 'disabled']
+          attributeFilter: ["class", "data-revealed", "disabled"],
         });
-        console.log('[MinesAnalyzer] Observando grid');
+        console.log("[MinesAnalyzer] Observando grid");
         sendState(extractGridState()); // Estado inicial
       }
     }, 500);
   }
 
   // Inicializa
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', connectWebSocket);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", connectWebSocket);
   } else {
     connectWebSocket();
   }
@@ -539,8 +556,6 @@ Broadcast::channel('mines.global', function () {
     return true; // Canal publico para teste
 });
 ```
-
-
 
 ### 4.2 Controller para receber dados da Extension
 
@@ -576,13 +591,13 @@ final class WebSocketController
         ]);
 
         $gridState = GridState::fromArray($data);
-        
+
         // Calculos matematicos
         $probability = $this->probabilityEngine->calculateNextMoveProbability(
             $gridState->minesCount,
             $gridState->gemsFound
         );
-        
+
         $cumulativeRisk = $this->probabilityEngine->calculateCumulativeRisk($gridState);
         $riskDerivative = $this->probabilityEngine->calculateRiskDerivative($gridState);
         $expectedUtility = $this->probabilityEngine->calculateExpectedUtility(
@@ -649,15 +664,16 @@ final class WebSocketController
 ```vue
 <!-- resources/js/Pages/Mines/Dashboard.vue -->
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { useMinesWebSocket } from '@/Composables/useMinesWebSocket';
-import { useSimulation } from '@/Composables/useSimulation';
-import GridClone from '@/Components/Mines/GridClone.vue';
-import ProbabilityOverlay from '@/Components/Mines/ProbabilityOverlay.vue';
-import SimulationPanel from '@/Components/Mines/SimulationPanel.vue';
-import RiskGauge from '@/Components/Mines/RiskGauge.vue';
+import { ref, computed, onMounted, onUnmounted } from "vue";
+import { useMinesWebSocket } from "@/Composables/useMinesWebSocket";
+import { useSimulation } from "@/Composables/useSimulation";
+import GridClone from "@/Components/Mines/GridClone.vue";
+import ProbabilityOverlay from "@/Components/Mines/ProbabilityOverlay.vue";
+import SimulationPanel from "@/Components/Mines/SimulationPanel.vue";
+import RiskGauge from "@/Components/Mines/RiskGauge.vue";
 
-const { gridState, analysis, domSnapshot, isConnected, connect, disconnect } = useMinesWebSocket();
+const { gridState, analysis, domSnapshot, isConnected, connect, disconnect } =
+  useMinesWebSocket();
 const { simulationResults, runSimulation, isSimulating } = useSimulation();
 
 const dryRunMode = ref(false);
@@ -670,20 +686,20 @@ const overallRisk = computed(() => {
 
 const probabilityColor = computed(() => {
   const prob = analysis.value?.nextMoveProbability?.value || 0;
-  if (prob > 0.8) return 'text-green-400';
-  if (prob > 0.6) return 'text-yellow-400';
-  return 'text-red-400';
+  if (prob > 0.8) return "text-green-400";
+  if (prob > 0.6) return "text-yellow-400";
+  return "text-red-400";
 });
 
 function handleVirtualClick(tileIndex: number) {
   if (!dryRunMode.value) return;
-  
+
   if (virtualMoves.value.includes(tileIndex)) {
-    virtualMoves.value = virtualMoves.value.filter(i => i !== tileIndex);
+    virtualMoves.value = virtualMoves.value.filter((i) => i !== tileIndex);
   } else {
     virtualMoves.value.push(tileIndex);
   }
-  
+
   // Roda simulacao Monte Carlo para os movimentos virtuais
   runSimulation(gridState.value?.minesCount || 3, virtualMoves.value);
 }
@@ -693,22 +709,27 @@ onUnmounted(() => disconnect());
 </script>
 
 <template>
-  <div class="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
+  <div
+    class="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950"
+  >
     <header class="border-b border-slate-800 px-6 py-4">
       <div class="flex items-center justify-between">
         <h1 class="text-2xl font-bold text-white tracking-tight">
           Mines Probability Analyzer
         </h1>
         <div class="flex items-center gap-4">
-          <span :class="isConnected ? 'text-green-400' : 'text-red-400'" class="text-sm">
-            {{ isConnected ? 'Conectado' : 'Desconectado' }}
+          <span
+            :class="isConnected ? 'text-green-400' : 'text-red-400'"
+            class="text-sm"
+          >
+            {{ isConnected ? "Conectado" : "Desconectado" }}
           </span>
-          <button 
+          <button
             @click="dryRunMode = !dryRunMode"
             :class="dryRunMode ? 'bg-yellow-600' : 'bg-slate-700'"
             class="px-4 py-2 rounded-lg text-white text-sm font-medium transition-colors"
           >
-            {{ dryRunMode ? 'Modo Simulacao ATIVO' : 'Ativar Simulacao' }}
+            {{ dryRunMode ? "Modo Simulacao ATIVO" : "Ativar Simulacao" }}
           </button>
         </div>
       </div>
@@ -718,8 +739,10 @@ onUnmounted(() => disconnect());
       <!-- Grid Espelhado -->
       <section class="col-span-5">
         <div class="bg-slate-800/50 rounded-2xl p-6 border border-slate-700">
-          <h2 class="text-lg font-semibold text-white mb-4">Grid em Tempo Real</h2>
-          <GridClone 
+          <h2 class="text-lg font-semibold text-white mb-4">
+            Grid em Tempo Real
+          </h2>
+          <GridClone
             :dom-snapshot="domSnapshot"
             :virtual-moves="virtualMoves"
             :dry-run-mode="dryRunMode"
@@ -730,31 +753,44 @@ onUnmounted(() => disconnect());
 
       <!-- Painel de Probabilidades -->
       <section class="col-span-4">
-        <div class="bg-slate-800/50 rounded-2xl p-6 border border-slate-700 space-y-6">
-          <ProbabilityOverlay 
+        <div
+          class="bg-slate-800/50 rounded-2xl p-6 border border-slate-700 space-y-6"
+        >
+          <ProbabilityOverlay
             :analysis="analysis"
             :probability-color="probabilityColor"
           />
-          
+
           <RiskGauge :risk-percentage="overallRisk" />
-          
+
           <!-- Recomendacao -->
-          <div v-if="analysis?.recommendation" 
-               :class="{
-                 'bg-green-900/30 border-green-500': analysis.recommendation.action === 'CONTINUAR',
-                 'bg-yellow-900/30 border-yellow-500': analysis.recommendation.action === 'CONSIDERAR',
-                 'bg-red-900/30 border-red-500': ['RISCO_MEDIO', 'PARAR_RETIRAR'].includes(analysis.recommendation.action)
-               }"
-               class="p-4 rounded-xl border-2">
-            <p class="text-white font-bold text-lg">{{ analysis.recommendation.action }}</p>
-            <p class="text-slate-300 text-sm">{{ analysis.recommendation.message }}</p>
+          <div
+            v-if="analysis?.recommendation"
+            :class="{
+              'bg-green-900/30 border-green-500':
+                analysis.recommendation.action === 'CONTINUAR',
+              'bg-yellow-900/30 border-yellow-500':
+                analysis.recommendation.action === 'CONSIDERAR',
+              'bg-red-900/30 border-red-500': [
+                'RISCO_MEDIO',
+                'PARAR_RETIRAR',
+              ].includes(analysis.recommendation.action),
+            }"
+            class="p-4 rounded-xl border-2"
+          >
+            <p class="text-white font-bold text-lg">
+              {{ analysis.recommendation.action }}
+            </p>
+            <p class="text-slate-300 text-sm">
+              {{ analysis.recommendation.message }}
+            </p>
           </div>
         </div>
       </section>
 
       <!-- Painel de Simulacao -->
       <section class="col-span-3">
-        <SimulationPanel 
+        <SimulationPanel
           :results="simulationResults"
           :is-simulating="isSimulating"
           :virtual-moves="virtualMoves"
@@ -765,20 +801,18 @@ onUnmounted(() => disconnect());
 </template>
 ```
 
-
-
 ### 5.2 Composable WebSocket
 
 ```typescript
 // resources/js/Composables/useMinesWebSocket.ts
-import { ref, onUnmounted } from 'vue';
-import Echo from 'laravel-echo';
-import Pusher from 'pusher-js';
+import { ref, onUnmounted } from "vue";
+import Echo from "laravel-echo";
+import Pusher from "pusher-js";
 
 export function useMinesWebSocket() {
   const gridState = ref<GridState | null>(null);
   const analysis = ref<Analysis | null>(null);
-  const domSnapshot = ref<string>('');
+  const domSnapshot = ref<string>("");
   const isConnected = ref(false);
 
   let echo: Echo | null = null;
@@ -786,29 +820,28 @@ export function useMinesWebSocket() {
   function connect() {
     // @ts-ignore
     window.Pusher = Pusher;
-    
+
     echo = new Echo({
-      broadcaster: 'reverb',
+      broadcaster: "reverb",
       key: import.meta.env.VITE_REVERB_APP_KEY,
       wsHost: import.meta.env.VITE_REVERB_HOST,
       wsPort: import.meta.env.VITE_REVERB_PORT ?? 8080,
       wssPort: import.meta.env.VITE_REVERB_PORT ?? 443,
-      forceTLS: (import.meta.env.VITE_REVERB_SCHEME ?? 'https') === 'https',
-      enabledTransports: ['ws', 'wss'],
+      forceTLS: (import.meta.env.VITE_REVERB_SCHEME ?? "https") === "https",
+      enabledTransports: ["ws", "wss"],
     });
 
-    echo.channel('mines.global')
-      .listen('GameStateUpdated', (event: any) => {
-        gridState.value = event.gridState;
-        analysis.value = event.analysis;
-        domSnapshot.value = event.domSnapshot;
-      });
+    echo.channel("mines.global").listen("GameStateUpdated", (event: any) => {
+      gridState.value = event.gridState;
+      analysis.value = event.analysis;
+      domSnapshot.value = event.domSnapshot;
+    });
 
-    echo.connector.pusher.connection.bind('connected', () => {
+    echo.connector.pusher.connection.bind("connected", () => {
       isConnected.value = true;
     });
 
-    echo.connector.pusher.connection.bind('disconnected', () => {
+    echo.connector.pusher.connection.bind("disconnected", () => {
       isConnected.value = false;
     });
   }
@@ -843,7 +876,10 @@ interface Tile {
 }
 
 interface Analysis {
-  nextMoveProbability: { value: number; confidence: { lower: number; upper: number } };
+  nextMoveProbability: {
+    value: number;
+    confidence: { lower: number; upper: number };
+  };
   cumulativeRisk: number;
   riskDerivative: number;
   expectedUtility: number;
@@ -864,31 +900,41 @@ Quando voce estiver logado na Stake, execute este codigo no Console do DevTools 
 
 ```javascript
 // Cole isso no Console do navegador na pagina do Mines
-(function() {
-  console.log('=== MINES DOM INSPECTOR ===');
-  
+(function () {
+  console.log("=== MINES DOM INSPECTOR ===");
+
   // Procura por grids
-  const grids = document.querySelectorAll('[class*="grid"], [class*="Grid"], [class*="mines"], [class*="Mines"]');
-  console.log('Possiveis grids:', grids);
-  
+  const grids = document.querySelectorAll(
+    '[class*="grid"], [class*="Grid"], [class*="mines"], [class*="Mines"]'
+  );
+  console.log("Possiveis grids:", grids);
+
   // Procura por tiles
-  const tiles = document.querySelectorAll('[class*="tile"], [class*="Tile"], [class*="cell"], [class*="Cell"]');
-  console.log('Possiveis tiles:', tiles);
-  
+  const tiles = document.querySelectorAll(
+    '[class*="tile"], [class*="Tile"], [class*="cell"], [class*="Cell"]'
+  );
+  console.log("Possiveis tiles:", tiles);
+
   // Procura por inputs de configuracao
-  const inputs = document.querySelectorAll('input[type="number"], input[type="text"]');
-  console.log('Inputs encontrados:', inputs);
-  
+  const inputs = document.querySelectorAll(
+    'input[type="number"], input[type="text"]'
+  );
+  console.log("Inputs encontrados:", inputs);
+
   // Log das classes do body para contexto
   const allClasses = new Set();
-  document.querySelectorAll('*').forEach(el => {
-    el.classList.forEach(c => {
-      if (c.toLowerCase().includes('mine') || c.toLowerCase().includes('game') || c.toLowerCase().includes('tile')) {
+  document.querySelectorAll("*").forEach((el) => {
+    el.classList.forEach((c) => {
+      if (
+        c.toLowerCase().includes("mine") ||
+        c.toLowerCase().includes("game") ||
+        c.toLowerCase().includes("tile")
+      ) {
         allClasses.add(c);
       }
     });
   });
-  console.log('Classes relevantes:', [...allClasses]);
+  console.log("Classes relevantes:", [...allClasses]);
 })();
 ```
 
@@ -914,5 +960,3 @@ php artisan serve
 php artisan reverb:start
 npm run dev
 ```
-
----
