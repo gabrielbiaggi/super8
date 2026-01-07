@@ -916,5 +916,3 @@ npm run dev
 ```
 
 ---
-
-## Proximos Passos Apos Aprovacao
