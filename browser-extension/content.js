@@ -1,207 +1,149 @@
 (function() {
   'use strict';
 
-  // Configuracao WebSocket para seu servidor Laravel Reverb
+  // Configuração
   const WS_URL = 'ws://localhost:8080/app/super8';
   const API_URL = 'http://localhost:8000/api/mines/state';
   
   let socket = null;
-  let reconnectAttempts = 0;
   let useWebSocket = true;
 
-  // Seletores DOM do Mines (VOCE VAI CONFIRMAR ESTES QUANDO LOGADO)
-  const SELECTORS = {
-    grid: '[data-testid="mines-grid"], .mines-game-grid, [class*="MinesGame"], [class*="game-grid"]',
-    tile: '[data-testid="mine-tile"], .mine-tile, [class*="Tile"], [class*="tile"]',
-    minesCount: '[data-testid="mines-count"], .mines-count-selector input, input[name="minesCount"]',
-    multiplier: '[data-testid="multiplier"], .multiplier-display, [class*="multiplier"]',
-    betAmount: '[data-testid="bet-amount"], input[name="betAmount"], [class*="bet-amount"] input',
-    cashoutBtn: '[data-testid="cashout"], button:contains("Retirar"), [class*="cashout"]',
-    gameActive: '[data-testid="game-active"], .game-in-progress, [class*="game-active"]'
+  // Seletores Inteligentes (Tentativa de cobrir Stake Originals e Hacksaw)
+  const STRATEGIES = {
+    ORIGINALS: {
+      name: 'Stake Originals (DOM)',
+      grid: '[data-test="mines-grid"], .mines-game-grid',
+      tile: 'button[data-test^="tile-"], .mine-tile',
+      minesCount: '[data-test="mines-count-input"] input, input[name="mines"]',
+      betBtn: '[data-test="bet-button"], button:contains("Apostar")',
+      multiplier: '[data-test="multiplier-value"]',
+    },
+    HACKSAW: {
+      name: 'Hacksaw Gaming (Canvas)',
+      grid: 'canvas#webgl', // Canvas único
+      tile: null, // Não existe no DOM
+      betBtn: '#PlaceBetBtn', // Botão externo ao canvas
+      minesCount: '.TabButton, li[class*="TabGroup__item"]',
+      multiplier: '#WinAmountStandalone', // Lucro visível fora
+    }
   };
+
+  let currentStrategy = null;
+
+  function detectGameVersion() {
+    if (document.querySelector(STRATEGIES.ORIGINALS.grid)) {
+      return STRATEGIES.ORIGINALS;
+    }
+    if (document.querySelector(STRATEGIES.HACKSAW.grid)) {
+      return STRATEGIES.HACKSAW;
+    }
+    return null;
+  }
 
   function connectWebSocket() {
     try {
       socket = new WebSocket(WS_URL);
-      
       socket.onopen = () => {
-        console.log('[Super8] Conectado ao servidor WebSocket');
-        reconnectAttempts = 0;
+        console.log('[Super8] Conectado ao servidor WebSocket Local');
         startObserver();
       };
-
-      socket.onclose = () => {
-        console.log('[Super8] Desconectado, reconectando...');
-        if (reconnectAttempts < 5) {
-          reconnectAttempts++;
-          setTimeout(connectWebSocket, 2000 * reconnectAttempts);
-        } else {
-          console.log('[Super8] Usando fallback HTTP');
-          useWebSocket = false;
-          startObserver();
-        }
-      };
-
       socket.onerror = (err) => {
-        console.error('[Super8] Erro WebSocket:', err);
+        console.warn('[Super8] Erro WebSocket (usando fallback HTTP):', err);
         useWebSocket = false;
+        startObserver();
       };
     } catch (e) {
-      console.error('[Super8] Falha ao conectar WebSocket:', e);
-      useWebSocket = false;
-      startObserver();
+      console.error('[Super8] Falha crítica na conexão:', e);
     }
   }
 
-  function extractGridState() {
-    const grid = document.querySelector(SELECTORS.grid);
+  function extractState() {
+    if (!currentStrategy) {
+      currentStrategy = detectGameVersion();
+      if (currentStrategy) {
+        console.log(`[Super8] Jogo detectado: ${currentStrategy.name}`);
+      }
+      return null;
+    }
+
+    // Se for Hacksaw (Canvas), retornamos apenas metadados disponíveis
+    if (currentStrategy.name.includes('Canvas')) {
+      return {
+        timestamp: Date.now(),
+        provider: 'Hacksaw',
+        isCanvas: true,
+        // Tenta ler valores externos ao canvas
+        minesCount: parseInt(document.querySelector('.TabButton--selected')?.innerText || '3'),
+        multiplier: 1.0, // Difícil ler sem OCR ou socket interception
+        isActive: !!document.querySelector('#CollectBtn:not([style*="display: none"])')
+      };
+    }
+
+    // Lógica para Stake Originals (DOM)
+    const grid = document.querySelector(currentStrategy.grid);
     if (!grid) return null;
 
-    const tiles = grid.querySelectorAll(SELECTORS.tile);
-    const state = {
+    const tiles = Array.from(grid.querySelectorAll(currentStrategy.tile));
+    const minesInput = document.querySelector(currentStrategy.minesCount);
+    
+    return {
       timestamp: Date.now(),
-      tiles: [],
-      minesCount: parseInt(document.querySelector(SELECTORS.minesCount)?.value || '3'),
-      multiplier: parseFloat(document.querySelector(SELECTORS.multiplier)?.textContent?.replace(/[^0-9.]/g, '') || '1'),
-      betAmount: parseFloat(document.querySelector(SELECTORS.betAmount)?.value || '0'),
-      isActive: !!document.querySelector(SELECTORS.gameActive),
-      domSnapshot: grid.outerHTML
+      provider: 'StakeOriginals',
+      isCanvas: false,
+      minesCount: minesInput ? parseInt(minesInput.value) : 3,
+      isActive: !!document.querySelector('[data-test="cashout-button"]'),
+      tiles: tiles.map((tile, i) => ({
+        index: i,
+        isRevealed: tile.disabled || tile.hasAttribute('data-revealed'),
+        isGem: tile.innerHTML.includes('gem') || tile.className.includes('gem'),
+        isMine: tile.innerHTML.includes('mine') || tile.className.includes('mine')
+      }))
     };
-
-    tiles.forEach((tile, index) => {
-      const classes = tile.className;
-      const dataAttrs = { ...tile.dataset };
-      const styles = window.getComputedStyle(tile);
-      
-      state.tiles.push({
-        index,
-        row: Math.floor(index / 5),
-        col: index % 5,
-        isRevealed: classes.includes('revealed') || 
-                    classes.includes('open') || 
-                    classes.includes('clicked') ||
-                    dataAttrs.revealed === 'true' ||
-                    dataAttrs.state === 'revealed',
-        isGem: classes.includes('gem') || 
-               classes.includes('diamond') || 
-               classes.includes('safe') ||
-               tile.querySelector('svg[class*="gem"]') !== null ||
-               tile.querySelector('[class*="diamond"]') !== null,
-        isMine: classes.includes('mine') || 
-                classes.includes('bomb') || 
-                classes.includes('exploded') ||
-                tile.querySelector('svg[class*="mine"]') !== null ||
-                tile.querySelector('[class*="bomb"]') !== null,
-        isClickable: !tile.disabled && 
-                     tile.getAttribute('aria-disabled') !== 'true' &&
-                     styles.pointerEvents !== 'none',
-        className: classes,
-        dataAttributes: dataAttrs
-      });
-    });
-
-    return state;
   }
 
   function sendState(state) {
     if (!state) return;
+    
+    // Envia para o background.js (que pode repassar para popup ou servidor)
+    chrome.runtime.sendMessage({ type: 'GAME_STATE', payload: state });
 
-    if (useWebSocket && socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({
-        type: 'GAME_STATE_UPDATE',
-        payload: state
-      }));
-    } else {
-      // Fallback para HTTP
-      fetch(API_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify(state)
-      }).catch(err => console.error('[Super8] Erro HTTP:', err));
+    if (useWebSocket && socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: 'GAME_STATE_UPDATE', payload: state }));
     }
   }
 
   function startObserver() {
-    // Observer para mudancas no grid (READ-ONLY, nao modifica nada)
+    // Observer leve para detectar mudanças no DOM
     const observer = new MutationObserver(() => {
-      // Debounce para nao enviar muitas mensagens
-      clearTimeout(window._minesDebounce);
-      window._minesDebounce = setTimeout(() => {
-        const state = extractGridState();
-        sendState(state);
-      }, 100);
+      clearTimeout(window._super8Debounce);
+      window._super8Debounce = setTimeout(() => {
+        const state = extractState();
+        if (state) sendState(state);
+      }, 200);
     });
 
-    // Observa o body esperando o grid carregar
-    const waitForGrid = setInterval(() => {
-      const grid = document.querySelector(SELECTORS.grid);
-      if (grid) {
-        clearInterval(waitForGrid);
-        observer.observe(grid, {
-          childList: true,
-          subtree: true,
-          attributes: true,
-          attributeFilter: ['class', 'data-revealed', 'disabled', 'data-state', 'aria-disabled']
-        });
-        console.log('[Super8] Observando grid');
-        sendState(extractGridState()); // Estado inicial
-      }
-    }, 500);
-
-    // Timeout para parar de procurar depois de 30 segundos
-    setTimeout(() => {
-      clearInterval(waitForGrid);
-      if (!document.querySelector(SELECTORS.grid)) {
-        console.log('[Super8] Grid não encontrado após 30s');
-      }
-    }, 30000);
+    observer.observe(document.body, { 
+      childList: true, 
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['disabled', 'class', 'value', 'data-test'] 
+    });
+    
+    console.log('[Super8] Observador iniciado.');
   }
 
-  // Expoe funcao de debug no console
+  // Debug API
   window.Super8Debug = {
-    getState: extractGridState,
-    getSelectors: () => SELECTORS,
-    testConnection: () => {
-      const state = extractGridState();
-      console.log('Estado atual:', state);
-      if (state) sendState(state);
-      return state;
-    },
-    findElements: () => {
-      console.log('=== SUPER8 DOM INSPECTOR ===');
-      
-      const grids = document.querySelectorAll('[class*="grid"], [class*="Grid"], [class*="mines"], [class*="Mines"]');
-      console.log('Possíveis grids:', grids);
-      
-      const tiles = document.querySelectorAll('[class*="tile"], [class*="Tile"], [class*="cell"], [class*="Cell"]');
-      console.log('Possíveis tiles:', tiles);
-      
-      const inputs = document.querySelectorAll('input[type="number"], input[type="text"]');
-      console.log('Inputs encontrados:', inputs);
-      
-      const allClasses = new Set();
-      document.querySelectorAll('*').forEach(el => {
-        el.classList.forEach(c => {
-          if (c.toLowerCase().includes('mine') || c.toLowerCase().includes('game') || c.toLowerCase().includes('tile')) {
-            allClasses.add(c);
-          }
-        });
-      });
-      console.log('Classes relevantes:', [...allClasses]);
-      
-      return { grids, tiles, inputs, allClasses: [...allClasses] };
-    }
+    detect: detectGameVersion,
+    getState: extractState,
+    forceConnect: connectWebSocket
   };
 
-  // Inicializa
+  // Auto-init
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', connectWebSocket);
   } else {
     connectWebSocket();
   }
 
-  console.log('[Super8] Content script carregado. Use Super8Debug.findElements() para debug.');
 })();
