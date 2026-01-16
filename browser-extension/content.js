@@ -1,210 +1,223 @@
 (function() {
   'use strict';
 
-  // Configuração
-  const WS_URL = 'ws://localhost:9999/app/super8-local-key';
-  const API_URL = 'http://localhost:8002/api/mines/state';
-  
-  let socket = null;
-  let useWebSocket = true;
+  try {
+      // Configuração
+      const WS_URL = 'ws://localhost:9999/app/super8-local-key';
+      const API_URL = 'http://localhost:8002/api/mines/state';
+      
+      let socket = null;
+      let useWebSocket = true;
+      let isContextInvalid = false; // Kill switch global
 
-  // Logger
-  const log = (msg, ...args) => console.log(`[Super8] ${msg}`, ...args);
-  log('Iniciando script em:', window.location.href);
-
-  // Seletores Inteligentes (Tentativa de cobrir Stake Originals e Hacksaw)
-  const STRATEGIES = {
-    ORIGINALS: {
-      name: 'Stake Originals (DOM)',
-      grid: '[data-test="mines-grid"], .mines-game-grid, .grid-container',
-      tile: 'button[data-test^="tile-"], .mine-tile, button[data-testid^="tile"]',
-      minesCount: '[data-test="mines-count-input"] input, input[name="mines"]',
-      betBtn: '[data-test="bet-button"], button:contains("Apostar")',
-      multiplier: '[data-test="multiplier-value"]',
-    },
-    HACKSAW: {
-      name: 'Hacksaw Gaming (Canvas)',
-      grid: 'canvas#webgl', // Canvas único
-      tile: null, // Não existe no DOM
-      betBtn: '#PlaceBetBtn', // Botão externo ao canvas
-      minesCount: '.TabButton, li[class*="TabGroup__item"]',
-      multiplier: '#WinAmountStandalone', // Lucro visível fora
-    }
-  };
-
-  let currentStrategy = null;
-
-  function detectGameVersion() {
-    if (document.querySelector(STRATEGIES.ORIGINALS.grid)) {
-      return STRATEGIES.ORIGINALS;
-    }
-    if (document.querySelector(STRATEGIES.HACKSAW.grid)) {
-      return STRATEGIES.HACKSAW;
-    }
-    return null;
-  }
-
-  function connectWebSocket() {
-    try {
-      socket = new WebSocket(WS_URL);
-      socket.onopen = () => {
-        console.log('[Super8] Conectado ao servidor WebSocket Local');
-        startObserver();
+      // Logger Seguro
+      const log = (msg, ...args) => {
+        try { console.log(`[Super8] ${msg}`, ...args); } catch(e) {}
       };
-      socket.onerror = (err) => {
-        console.warn('[Super8] Erro WebSocket (usando fallback HTTP):', err);
-        useWebSocket = false;
-        startObserver();
-      };
-    } catch (e) {
-      console.error('[Super8] Falha crítica na conexão:', e);
-    }
-  }
+      
+      // PROVA DE VIDA VISUAL
+      alert("SUPER8: VERSÃO V3 CARREGADA! SE VOCE VE ISSO, O ARQUIVO NOVO ESTA RODANDO.");
+      log('Iniciando script v3 (Bulletproof) em:', window.location.href);
 
-  function extractState() {
-    if (!currentStrategy) {
-      currentStrategy = detectGameVersion();
-      if (currentStrategy) {
-        log(`[Super8] Jogo detectado: ${currentStrategy.name}`);
-      } else if (window.location.href.includes('mines')) {
-        // Fallback por URL: assume que está no jogo mesmo sem DOM pronto
-         return {
+      // Seletores
+      const STRATEGIES = {
+        ORIGINALS: {
+          name: 'Stake Originals (DOM)',
+          grid: '[data-test="mines-grid"], .mines-game-grid, .grid-container',
+          tile: 'button[data-test^="tile-"], .mine-tile, button[data-testid^="tile"]',
+          minesCount: '[data-test="mines-count-input"] input, input[name="mines"]',
+          betBtn: '[data-test="bet-button"], button:contains("Apostar")',
+          multiplier: '[data-test="multiplier-value"]',
+        },
+        HACKSAW: {
+          name: 'Hacksaw Gaming (Canvas)',
+          grid: 'canvas#webgl',
+          tile: null,
+          minesCount: '.TabButton, li[class*="TabGroup__item"]',
+        }
+      };
+
+      let currentStrategy = null;
+
+      function checkContext() {
+        if (isContextInvalid) return false;
+        try {
+          if (!chrome || !chrome.runtime || !chrome.runtime.id) {
+             throw new Error('Contexto inválido ou ausente');
+          }
+          return true;
+        } catch (e) {
+          isContextInvalid = true;
+          log('Contexto detectado como inválido em checkContext:', e.message);
+          // Tenta limpar observer se possível
+          try { if (window._super8Observer) window._super8Observer.disconnect(); } catch (err) {}
+          return false;
+        }
+      }
+
+      function detectGameVersion() {
+        if (document.querySelector(STRATEGIES.ORIGINALS.grid)) return STRATEGIES.ORIGINALS;
+        if (document.querySelector(STRATEGIES.HACKSAW.grid)) return STRATEGIES.HACKSAW;
+        return null;
+      }
+
+      function connectWebSocket() {
+        if (!checkContext()) return; 
+        try {
+          socket = new WebSocket(WS_URL);
+          socket.onopen = () => {
+            log('Conectado ao servidor WebSocket Local');
+            startObserver();
+          };
+          socket.onerror = (err) => {
+            log('Erro WebSocket (usando fallback HTTP)');
+            useWebSocket = false;
+            startObserver();
+          };
+        } catch (e) {
+          log('Falha crítica na conexão:', e);
+        }
+      }
+
+      function extractState() {
+        if (!currentStrategy) {
+          currentStrategy = detectGameVersion();
+          if (currentStrategy) {
+            log(`Jogo detectado: ${currentStrategy.name}`);
+          } else if (window.location.href.includes('mines')) {
+             return {
+              timestamp: Date.now(),
+              provider: 'StakeOriginals',
+              isCanvas: false,
+              minesCount: 3,
+              isActive: true,
+              tiles: Array(25).fill().map((_, i) => ({ index: i, isRevealed: false, isGem: false, isMine: false }))
+            };
+          }
+          return null;
+        }
+
+        if (currentStrategy.name.includes('Canvas')) {
+          return {
+            timestamp: Date.now(),
+            provider: 'Hacksaw',
+            isCanvas: true,
+            minesCount: 3,
+            isActive: true
+          };
+        }
+
+        const grid = document.querySelector(currentStrategy.grid);
+        if (!grid) return null;
+
+        const tiles = Array.from(grid.querySelectorAll(currentStrategy.tile));
+        const minesInput = document.querySelector(currentStrategy.minesCount);
+        
+        return {
           timestamp: Date.now(),
-          provider: 'StakeOriginals', // Assumption
+          provider: 'StakeOriginals',
           isCanvas: false,
-          minesCount: 3,
-          isActive: true,
-          tiles: Array(25).fill().map((_, i) => ({ index: i, isRevealed: false, isGem: false, isMine: false }))
+          minesCount: minesInput ? parseInt(minesInput.value) : 3,
+          isActive: !!document.querySelector('[data-test="cashout-button"]'),
+          tiles: tiles.map((tile, i) => ({
+            index: i,
+            isRevealed: tile.disabled || tile.hasAttribute('data-revealed'),
+            isGem: tile.innerHTML.includes('gem') || tile.className.includes('gem'),
+            isMine: tile.innerHTML.includes('mine') || tile.className.includes('mine')
+          }))
         };
       }
-      return null;
-    }
 
-    // Se for Hacksaw (Canvas), retornamos apenas metadados disponíveis
-    if (currentStrategy.name.includes('Canvas')) {
-      return {
-        timestamp: Date.now(),
-        provider: 'Hacksaw',
-        isCanvas: true,
-        // Tenta ler valores externos ao canvas
-        minesCount: parseInt(document.querySelector('.TabButton--selected')?.innerText || '3'),
-        multiplier: 1.0, // Difícil ler sem OCR ou socket interception
-        isActive: !!document.querySelector('#CollectBtn:not([style*="display: none"])')
-      };
-    }
+      function sendState(state) {
+        if (!state) return;
+        if (!checkContext()) return;
 
-    // Lógica para Stake Originals (DOM)
-    const grid = document.querySelector(currentStrategy.grid);
-    if (!grid) return null;
-
-    const tiles = Array.from(grid.querySelectorAll(currentStrategy.tile));
-    const minesInput = document.querySelector(currentStrategy.minesCount);
-    
-    return {
-      timestamp: Date.now(),
-      provider: 'StakeOriginals',
-      isCanvas: false,
-      minesCount: minesInput ? parseInt(minesInput.value) : 3,
-      isActive: !!document.querySelector('[data-test="cashout-button"]'),
-      tiles: tiles.map((tile, i) => ({
-        index: i,
-        isRevealed: tile.disabled || tile.hasAttribute('data-revealed'),
-        isGem: tile.innerHTML.includes('gem') || tile.className.includes('gem'),
-        isMine: tile.innerHTML.includes('mine') || tile.className.includes('mine')
-      }))
-    };
-  }
-
-  function sendState(state) {
-    if (!state) return;
-    
-    // Envia para o background.js (que pode repassar para popup ou servidor)
-    chrome.runtime.sendMessage({ type: 'GAME_STATE', payload: state });
-
-    if (useWebSocket && socket?.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: 'GAME_STATE_UPDATE', payload: state }));
-    }
-  }
-
-  function startObserver() {
-    // Observer leve para detectar mudanças no DOM
-    const observer = new MutationObserver(() => {
-      clearTimeout(window._super8Debounce);
-      window._super8Debounce = setTimeout(() => {
-        const state = extractState();
-        if (state) {
-          sendState(state);
-        } else {
-          // Heartbeat para UI saber que script está ativo
-          chrome.runtime.sendMessage({ type: 'HEARTBEAT' });
+        try {
+          chrome.runtime.sendMessage({ type: 'GAME_STATE', payload: state }, (res) => {
+            if (chrome.runtime.lastError) { /* ignore */ }
+          });
+        } catch (e) {
+          isContextInvalid = true;
+          log('Erro ao enviar mensagem:', e.message);
         }
-      }, 200);
-    });
 
-    observer.observe(document.body, { 
-      childList: true, 
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['disabled', 'class', 'value', 'data-test'] 
-    });
-    
-    console.log('[Super8] Observador iniciado.');
-  }
+        if (useWebSocket && socket?.readyState === WebSocket.OPEN) {
+          try {
+            socket.send(JSON.stringify({ type: 'GAME_STATE_UPDATE', payload: state }));
+          } catch(e) {}
+        }
+      }
 
-  // Debug API
-  window.Super8Debug = {
-    detect: detectGameVersion,
-    getState: extractState,
-    forceConnect: connectWebSocket
-  };
+      function startObserver() {
+        if (!checkContext()) return;
 
-  // Handler de Mensagens Explicito
-  chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    if (request.type === 'FORCE_DETECT') {
-      log('Forçando detecção manual...');
-      const state = extractState();
-      if (state) {
-        log('Jogo encontrado manualmente!');
-        sendState(state);
-        sendResponse({ success: true, state });
+        const observer = new MutationObserver(() => {
+          if (!checkContext()) {
+            try { observer.disconnect(); } catch(e){}
+            return;
+          }
+
+          clearTimeout(window._super8Debounce);
+          window._super8Debounce = setTimeout(() => {
+            if (!checkContext()) return;
+            
+            try {
+              const state = extractState();
+              if (state) {
+                sendState(state);
+              } else {
+                 try {
+                   chrome.runtime.sendMessage({ type: 'HEARTBEAT' }, (res) => {
+                     if (chrome.runtime.lastError) { /* ignore */ }
+                   });
+                 } catch (e) { isContextInvalid = true; }
+              }
+            } catch (err) {
+              log('Erro no loop:', err);
+            }
+          }, 200);
+        });
+        
+        window._super8Observer = observer;
+
+        try {
+          observer.observe(document.body, { 
+            childList: true, 
+            subtree: true,
+            attributes: true, 
+            attributeFilter: ['disabled', 'class', 'value', 'data-test'] 
+          });
+          log('Observador iniciado (v3).');
+        } catch (e) {
+          log('Falha no observe:', e);
+        }
+      }
+
+      // Safe Listener
+      try {
+        chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+          if (!checkContext()) return;
+          
+          if (request.type === 'FORCE_DETECT') {
+            const state = extractState();
+            if (state) {
+              sendState(state);
+              sendResponse({ success: true, state });
+            } else {
+               sendResponse({ success: false });
+            }
+            return true;
+          }
+        });
+      } catch (e) { console.error(e); }
+
+      // Init
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => setTimeout(connectWebSocket, 1000));
       } else {
-        log('Jogo NÃO encontrado manualmente. Tentando deep scan...');
-        // Tentativa de Deep Scan em IFrames ou ShadowRealms
-        const deepState = deepScan(); 
-        if(deepState) {
-           sendState(deepState);
-           sendResponse({ success: true, state: deepState });
-        } else {
-           sendResponse({ success: false });
-        }
+        setTimeout(connectWebSocket, 1000);
       }
-      return true; // Mantém canal aberto para resposta assíncrona se precisar
-    }
-  });
-
-  function deepScan() {
-    // Procura por qualquer elemento que pareça uma tile de mines
-    const possibleTiles = document.querySelectorAll('button, div[role="button"]');
-    for (let el of possibleTiles) {
-      if (el.innerHTML.includes('svg') && el.className.includes('tile')) {
-         // Candidato forte
-         return {
-            timestamp: Date.now(),
-            provider: 'Generic/DeepScan',
-            minesCount: 3, // Fallback
-            isActive: true,
-            tiles: [] // TODO: Implementar parser genérico
-         };
-      }
-    }
-    return null;
+  } catch(globalErr) {
+     console.log('[Super8] Erro Global:', globalErr);
   }
-
-  // Auto-init
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => { setTimeout(connectWebSocket, 1000); });
-  } else {
-    setTimeout(connectWebSocket, 1000);
-  }
-
 })();

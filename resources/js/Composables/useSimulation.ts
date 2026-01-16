@@ -170,9 +170,52 @@ export function useSimulation() {
     simulationResults.value = null;
   }
 
+  function calculateHeatmap(
+    minesCount: number,
+    revealedIndices: number[],
+    simulations: number = 2000
+  ): Map<number, number> {
+    const counts = new Map<number, number>();
+    const availableIndices = Array.from({ length: 25 }, (_, i) => i)
+      .filter(i => !revealedIndices.includes(i));
+
+    // Initialize counts
+    availableIndices.forEach(i => counts.set(i, 0));
+
+    if (availableIndices.length < minesCount) {
+       // Impossible state or game over
+       return new Map();
+    }
+
+    for (let i = 0; i < simulations; i++) {
+      // Fisher-Yates shuffle for random mine placement
+      const currentAvailable = [...availableIndices];
+      for (let j = currentAvailable.length - 1; j > 0; j--) {
+        const k = Math.floor(Math.random() * (j + 1));
+        [currentAvailable[j], currentAvailable[k]] = [currentAvailable[k], currentAvailable[j]];
+      }
+      
+      const mines = currentAvailable.slice(0, minesCount);
+      mines.forEach(index => {
+        counts.set(index, (counts.get(index) || 0) + 1);
+      });
+    }
+
+    // Convert mine counts to Safe Probability (0 to 1)
+    const safetyMap = new Map<number, number>();
+    counts.forEach((mineCount, index) => {
+      // Probabilidade de SER UMA MINA = mineCount / simulations
+      // Probabilidade de SER SEGURO = 1 - (mineCount / simulations)
+      safetyMap.set(index, 1 - (mineCount / simulations));
+    });
+
+    return safetyMap;
+  }
+
   return { 
     simulationResults, 
-    runSimulation, 
+    runSimulation,
+    calculateHeatmap,
     isSimulating,
     clearResults,
   };
