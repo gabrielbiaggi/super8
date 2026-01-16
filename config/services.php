@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    'perplexity' => [
+        'api_key' => env('PERPLEXITY_API_KEY'),
+        'model' => env('PERPLEXITY_MODEL', 'llama-3.1-sonar-huge-128k-online'),
+        'base_url' => env('PERPLEXITY_BASE_URL', 'https://api.perplexity.ai'),
+    ],
+
 ];

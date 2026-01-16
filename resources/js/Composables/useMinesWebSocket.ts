@@ -21,14 +21,21 @@ interface Tile {
 
 interface Analysis {
   nextMoveProbability: { value: number; confidence: { lower: number; upper: number } };
-  cumulativeRisk: number;
-  riskDerivative: number;
-  expectedUtility: number;
-  kellyOptimalBet: number;
-  recommendation: {
-    action: string;
-    confidence: number;
-    message: string;
+  metrics: {
+    cumulativeRisk: number;
+    riskDerivative: number;
+    expectedUtility: number;
+    kellyOptimalBet: number;
+    recommendation: {
+      action: string;
+      confidence: number;
+      message: string;
+    };
+  };
+  aiStats?: {
+    success: boolean;
+    analysis: string;
+    model?: string;
   };
 }
 
@@ -141,18 +148,20 @@ export function useMinesWebSocket() {
           upper: Math.min(1, probability + 0.1),
         },
       },
-      cumulativeRisk: gemsFound / 25,
-      riskDerivative: minesCount / remainingTiles,
-      expectedUtility: probability * 0.5 - (1 - probability) * 1,
-      kellyOptimalBet: Math.max(0, Math.min(0.25, probability - 0.5)),
-      recommendation: {
-        action: probability > 0.8 ? 'CONTINUAR' : probability > 0.6 ? 'CONSIDERAR' : probability > 0.5 ? 'RISCO_MEDIO' : 'PARAR_RETIRAR',
-        confidence: probability,
-        message: probability > 0.8 ? 'Probabilidade favorável. Pode continuar.' : 
-                 probability > 0.6 ? 'Risco aceitável, mas considere retirar.' :
-                 probability > 0.5 ? 'Risco elevado. Retirar é recomendado.' :
-                 'PARE! Probabilidade desfavorável.',
-      },
+      metrics: {
+        cumulativeRisk: gemsFound / 25,
+        riskDerivative: minesCount / remainingTiles,
+        expectedUtility: probability * 0.5 - (1 - probability) * 1,
+        kellyOptimalBet: Math.max(0, Math.min(0.25, probability - 0.5)),
+        recommendation: {
+            action: probability > 0.8 ? 'CONTINUAR' : probability > 0.6 ? 'CONSIDERAR' : probability > 0.5 ? 'RISCO_MEDIO' : 'PARAR_RETIRAR',
+            confidence: probability,
+            message: probability > 0.8 ? 'Probabilidade favorável. Pode continuar.' : 
+                     probability > 0.6 ? 'Risco aceitável, mas considere retirar.' :
+                     probability > 0.5 ? 'Risco elevado. Retirar é recomendado.' :
+                     'PARE! Probabilidade desfavorável.',
+        },
+      }
     };
   }
 

@@ -16,7 +16,9 @@ final class WebSocketController
     public function __construct(
         private readonly ProbabilityEngine $probabilityEngine,
         private readonly MonteCarloSimulator $simulator,
-    ) {}
+        private readonly \App\Services\PerplexityService $perplexityService,
+    ) {
+    }
 
     public function receiveState(Request $request): JsonResponse
     {
@@ -31,35 +33,28 @@ final class WebSocketController
 
         $gridState = GridState::fromArray($data);
 
-        // Calculos matematicos
+        // 1. Motor Matematico (The Brain - Math Part)
+        $metrics = $this->probabilityEngine->calculateAllMetrics($gridState);
         $probability = $this->probabilityEngine->calculateNextMoveProbability(
             $gridState->minesCount,
             $gridState->gemsFound
         );
 
-        $cumulativeRisk = $this->probabilityEngine->calculateCumulativeRisk($gridState);
-        $riskDerivative = $this->probabilityEngine->calculateRiskDerivative($gridState);
-        $expectedUtility = $this->probabilityEngine->calculateExpectedUtility(
-            $gridState,
-            $data['betAmount'],
-            $data['multiplier']
-        );
-        $kellyBet = $this->probabilityEngine->kellyOptimalBet(
-            $data['multiplier'],
-            $probability->value
-        );
+        // 2. Motor AI (The Brain - Logic Part)
+        // Apenas chama AI se o jogo estiver ativo para economizar recursos
+        $aiAnalysis = $data['isActive'] ? $this->perplexityService->analyzeGameState(
+            $gridState->toArray(),
+            $metrics->toArray() // Metrics ja contem todas as analises matematicas
+        ) : null;
 
-        // Broadcast para o dashboard
+        // 3. Broadcast para o Dashboard (Reflection)
         broadcast(new GameStateUpdated([
             'gridState' => $gridState->toArray(),
             'domSnapshot' => $data['domSnapshot'],
             'analysis' => [
                 'nextMoveProbability' => $probability->toArray(),
-                'cumulativeRisk' => $cumulativeRisk,
-                'riskDerivative' => $riskDerivative,
-                'expectedUtility' => $expectedUtility,
-                'kellyOptimalBet' => $kellyBet,
-                'recommendation' => $this->generateRecommendation($probability->value, $expectedUtility),
+                'metrics' => $metrics->toArray(), // Inclui Risco, Derivada, Kelly, etc.
+                'aiStats' => $aiAnalysis,
             ],
         ]))->toOthers();
 
@@ -99,52 +94,24 @@ final class WebSocketController
             tiles: [],
             minesCount: $data['minesCount'],
             multiplier: $data['multiplier'] ?? 1.0,
-            betAmount: $data['betAmount'] ?? 0,
+            betAmount: $data['betAmount'] ?? 0.0,
             isActive: true,
             gemsFound: $data['gemsFound']
-        );
-
-        $probability = $this->probabilityEngine->calculateNextMoveProbability(
-            $gridState->minesCount,
-            $gridState->gemsFound
         );
 
         $metrics = $this->probabilityEngine->calculateAllMetrics($gridState);
 
         return response()->json([
-            'probability' => $probability->toArray(),
             'metrics' => $metrics->toArray(),
             'survivalChance' => $this->simulator->survivalProbability(
                 $gridState->minesCount,
                 $gridState->gemsFound + 1
             ),
-            'optimalMoves' => $this->simulator->optimalMoves($gridState->minesCount),
+            'aiAnalysis' => $this->perplexityService->analyzeGameState(
+                $gridState->toArray(),
+                $metrics->toArray()
+            ),
         ]);
     }
-
-    private function generateRecommendation(float $probability, float $expectedUtility): array
-    {
-        $action = match (true) {
-            $probability > 0.85 && $expectedUtility > 0 => 'CONTINUAR',
-            $probability > 0.70 && $expectedUtility > 0 => 'CONSIDERAR',
-            $probability > 0.50 => 'RISCO_MEDIO',
-            default => 'PARAR_RETIRAR',
-        };
-
-        return [
-            'action' => $action,
-            'confidence' => min($probability, abs($expectedUtility)),
-            'message' => $this->getRecommendationMessage($action),
-        ];
-    }
-
-    private function getRecommendationMessage(string $action): string
-    {
-        return match ($action) {
-            'CONTINUAR' => 'Probabilidade favorável. Pode continuar.',
-            'CONSIDERAR' => 'Risco aceitável, mas considere retirar.',
-            'RISCO_MEDIO' => 'Risco elevado. Retirar é recomendado.',
-            'PARAR_RETIRAR' => 'PARE! Probabilidade desfavorável.',
-        };
-    }
 }
+

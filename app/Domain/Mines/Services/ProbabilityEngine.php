@@ -12,6 +12,11 @@ final class ProbabilityEngine
 {
     private const TOTAL_TILES = 25;
 
+    public function __construct(
+        private readonly NumericalCalculus $calculus
+    ) {
+    }
+
     /**
      * Probabilidade basica do proximo movimento
      * P(gem) = (25 - M - G) / (25 - G)
@@ -21,41 +26,45 @@ final class ProbabilityEngine
         $remainingTiles = self::TOTAL_TILES - $gemsFound;
         $remainingGems = (self::TOTAL_TILES - $minesCount) - $gemsFound;
 
-        $probability = $remainingTiles > 0 ? $remainingGems / $remainingTiles : 0;
+        $probability = $remainingTiles > 0 ? $remainingGems / $remainingTiles : 0.0;
 
         return new Probability($probability, $this->calculateConfidenceInterval($probability, $remainingTiles));
     }
 
     /**
-     * Integral de risco acumulado usando Trapezio Numerico
-     * Integral de 0 ate k de f(x) onde f(x) = taxa de risco
+     * Integral de risco acumulado usando Calculo Numerico (Gauss-Legendre)
      */
     public function calculateCumulativeRisk(GridState $state): float
     {
-        $n = $state->gemsFound;
-        $h = 1.0; // Intervalo
-
-        $sum = 0.0;
-        for ($i = 0; $i <= $n; $i++) {
-            $fi = $this->riskFunction($state->minesCount, $i);
-            $weight = ($i === 0 || $i === $n) ? 1 : 2;
-            $sum += $weight * $fi;
-        }
-
-        return ($h / 2) * $sum;
+        // Integral de risco de 0 ate gemsFound
+        return $this->calculus->calculateDefiniteIntegral(
+            $state->minesCount,
+            0.0,
+            (float) $state->gemsFound
+        );
     }
 
     /**
-     * Derivada do risco em relacao ao numero de gemas reveladas
-     * dR/dG = lim(h->0) [R(G+h) - R(G)] / h
+     * Derivada do risco (Velocidade do risco)
      */
     public function calculateRiskDerivative(GridState $state): float
     {
-        $h = 0.0001;
-        $rCurrent = $this->riskFunction($state->minesCount, $state->gemsFound);
-        $rNext = $this->riskFunction($state->minesCount, $state->gemsFound + $h);
+        return $this->calculus->calculateFirstDerivative(
+            $state->minesCount,
+            (float) $state->gemsFound
+        )->value;
+    }
 
-        return ($rNext - $rCurrent) / $h;
+    /**
+     * Predicao de Taylor para os proximos 3 movimentos
+     */
+    public function getRiskPredictions(GridState $state): array
+    {
+        return $this->calculus->taylorPrediction(
+            $state->minesCount,
+            $state->gemsFound,
+            3
+        );
     }
 
     /**
@@ -84,12 +93,12 @@ final class ProbabilityEngine
         $q = 1 - $p;
 
         if ($b <= 0) {
-            return 0;
+            return 0.0;
         }
 
         $kelly = ($b * $p - $q) / $b;
 
-        return max(0, min($kelly, 0.25)); // Cap em 25% da banca
+        return max(0.0, min($kelly, 0.25)); // Cap em 25% da banca
     }
 
     /**
@@ -102,16 +111,36 @@ final class ProbabilityEngine
         $riskDerivative = $this->calculateRiskDerivative($state);
         $expectedUtility = $this->calculateExpectedUtility($state, $state->betAmount, $state->multiplier);
         $kellyBet = $this->kellyOptimalBet($state->multiplier, $probability->value);
+        $predictions = $this->getRiskPredictions($state);
 
-        $recommendation = $this->generateRecommendationAction($probability->value, $expectedUtility);
+        $recommendationAction = $this->generateRecommendationAction($probability->value, $expectedUtility);
+        $recommendationMessage = $this->getRecommendationMessage($recommendationAction);
+        $recommendationConfidence = $this->calculateRecommendationConfidence($probability->value, $expectedUtility);
 
         return new RiskMetrics(
             cumulativeRisk: $cumulativeRisk,
             riskDerivative: $riskDerivative,
             expectedUtility: $expectedUtility,
             kellyOptimalBet: $kellyBet,
-            recommendation: $recommendation,
+            recommendation: $recommendationAction,
+            recommendationMessage: $recommendationMessage,
+            recommendationConfidence: $recommendationConfidence,
         );
+    }
+
+    private function getRecommendationMessage(string $action): string
+    {
+        return match ($action) {
+            'CONTINUAR' => 'Probabilidade favorável. Pode continuar.',
+            'CONSIDERAR' => 'Risco aceitável, mas considere retirar.',
+            'RISCO_MEDIO' => 'Risco elevado. Retirar é recomendado.',
+            'PARAR_RETIRAR' => 'PARE! Probabilidade desfavorável.',
+        };
+    }
+
+    private function calculateRecommendationConfidence(float $probability, float $expectedUtility): float
+    {
+        return (float) min($probability, abs($expectedUtility));
     }
 
     /**
@@ -122,20 +151,15 @@ final class ProbabilityEngine
         $unrevealedPositions = $state->getUnrevealedPositions();
         $baseProbability = $this->calculateNextMoveProbability($state->minesCount, $state->gemsFound)->value;
 
+        // Note: Em Mines sem padroes viciados, a probabilidade é uniforme para desconhecidos.
+        // Se tivessemos Monte Carlo com historico viciado, aqui ajustariamos.
+
         $probabilities = [];
         foreach ($unrevealedPositions as $position) {
-            // Probabilidade uniforme para posicoes nao reveladas
             $probabilities[$position] = $baseProbability;
         }
 
         return $probabilities;
-    }
-
-    private function riskFunction(int $mines, float $gems): float
-    {
-        $remaining = self::TOTAL_TILES - $gems;
-
-        return $remaining > 0 ? $mines / $remaining : 1.0;
     }
 
     private function utilityFunction(float $x): float
@@ -147,15 +171,15 @@ final class ProbabilityEngine
     private function calculateConfidenceInterval(float $p, int $n): array
     {
         if ($n <= 0) {
-            return ['lower' => 0, 'upper' => 1];
+            return ['lower' => 0.0, 'upper' => 1.0];
         }
 
         $z = 1.96; // 95% confidence
         $se = sqrt(($p * (1 - $p)) / $n);
 
         return [
-            'lower' => max(0, $p - $z * $se),
-            'upper' => min(1, $p + $z * $se),
+            'lower' => max(0.0, $p - $z * $se),
+            'upper' => min(1.0, $p + $z * $se),
         ];
     }
 

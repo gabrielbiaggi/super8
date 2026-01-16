@@ -2,18 +2,22 @@
   'use strict';
 
   // Configuração
-  const WS_URL = 'ws://localhost:8080/app/super8';
-  const API_URL = 'http://localhost:8000/api/mines/state';
+  const WS_URL = 'ws://localhost:9999/app/super8-local-key';
+  const API_URL = 'http://localhost:8002/api/mines/state';
   
   let socket = null;
   let useWebSocket = true;
+
+  // Logger
+  const log = (msg, ...args) => console.log(`[Super8] ${msg}`, ...args);
+  log('Iniciando script em:', window.location.href);
 
   // Seletores Inteligentes (Tentativa de cobrir Stake Originals e Hacksaw)
   const STRATEGIES = {
     ORIGINALS: {
       name: 'Stake Originals (DOM)',
-      grid: '[data-test="mines-grid"], .mines-game-grid',
-      tile: 'button[data-test^="tile-"], .mine-tile',
+      grid: '[data-test="mines-grid"], .mines-game-grid, .grid-container',
+      tile: 'button[data-test^="tile-"], .mine-tile, button[data-testid^="tile"]',
       minesCount: '[data-test="mines-count-input"] input, input[name="mines"]',
       betBtn: '[data-test="bet-button"], button:contains("Apostar")',
       multiplier: '[data-test="multiplier-value"]',
@@ -61,7 +65,17 @@
     if (!currentStrategy) {
       currentStrategy = detectGameVersion();
       if (currentStrategy) {
-        console.log(`[Super8] Jogo detectado: ${currentStrategy.name}`);
+        log(`[Super8] Jogo detectado: ${currentStrategy.name}`);
+      } else if (window.location.href.includes('mines')) {
+        // Fallback por URL: assume que está no jogo mesmo sem DOM pronto
+         return {
+          timestamp: Date.now(),
+          provider: 'StakeOriginals', // Assumption
+          isCanvas: false,
+          minesCount: 3,
+          isActive: true,
+          tiles: Array(25).fill().map((_, i) => ({ index: i, isRevealed: false, isGem: false, isMine: false }))
+        };
       }
       return null;
     }
@@ -118,7 +132,12 @@
       clearTimeout(window._super8Debounce);
       window._super8Debounce = setTimeout(() => {
         const state = extractState();
-        if (state) sendState(state);
+        if (state) {
+          sendState(state);
+        } else {
+          // Heartbeat para UI saber que script está ativo
+          chrome.runtime.sendMessage({ type: 'HEARTBEAT' });
+        }
       }, 200);
     });
 
@@ -139,11 +158,53 @@
     forceConnect: connectWebSocket
   };
 
+  // Handler de Mensagens Explicito
+  chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (request.type === 'FORCE_DETECT') {
+      log('Forçando detecção manual...');
+      const state = extractState();
+      if (state) {
+        log('Jogo encontrado manualmente!');
+        sendState(state);
+        sendResponse({ success: true, state });
+      } else {
+        log('Jogo NÃO encontrado manualmente. Tentando deep scan...');
+        // Tentativa de Deep Scan em IFrames ou ShadowRealms
+        const deepState = deepScan(); 
+        if(deepState) {
+           sendState(deepState);
+           sendResponse({ success: true, state: deepState });
+        } else {
+           sendResponse({ success: false });
+        }
+      }
+      return true; // Mantém canal aberto para resposta assíncrona se precisar
+    }
+  });
+
+  function deepScan() {
+    // Procura por qualquer elemento que pareça uma tile de mines
+    const possibleTiles = document.querySelectorAll('button, div[role="button"]');
+    for (let el of possibleTiles) {
+      if (el.innerHTML.includes('svg') && el.className.includes('tile')) {
+         // Candidato forte
+         return {
+            timestamp: Date.now(),
+            provider: 'Generic/DeepScan',
+            minesCount: 3, // Fallback
+            isActive: true,
+            tiles: [] // TODO: Implementar parser genérico
+         };
+      }
+    }
+    return null;
+  }
+
   // Auto-init
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', connectWebSocket);
+    document.addEventListener('DOMContentLoaded', () => { setTimeout(connectWebSocket, 1000); });
   } else {
-    connectWebSocket();
+    setTimeout(connectWebSocket, 1000);
   }
 
 })();

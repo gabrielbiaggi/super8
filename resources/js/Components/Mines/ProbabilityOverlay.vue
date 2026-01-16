@@ -3,10 +3,12 @@ import { computed } from 'vue';
 
 interface Analysis {
   nextMoveProbability?: { value: number; confidence?: { lower: number; upper: number } };
-  cumulativeRisk?: number;
-  riskDerivative?: number;
-  expectedUtility?: number;
-  kellyOptimalBet?: number;
+  metrics?: {
+    cumulativeRisk?: number;
+    riskDerivative?: number;
+    expectedUtility?: number;
+    kellyOptimalBet?: number;
+  };
 }
 
 interface Props {
@@ -24,11 +26,11 @@ const probabilityPercent = computed(() => {
 });
 
 const expectedUtility = computed(() => {
-  return props.analysis?.expectedUtility?.toFixed(4) || '0.0000';
+  return props.analysis?.metrics?.expectedUtility?.toFixed(4) || '0.0000';
 });
 
 const kellyBet = computed(() => {
-  const kelly = props.analysis?.kellyOptimalBet || 0;
+  const kelly = props.analysis?.metrics?.kellyOptimalBet || 0;
   return (kelly * 100).toFixed(2);
 });
 
@@ -114,7 +116,7 @@ const multiplier = computed(() => {
       <div class="p-4 rounded-xl bg-slate-800/30 text-center">
         <p class="text-sm text-slate-400 mb-1">Δ Risco</p>
         <p class="text-xl font-bold text-orange-400">
-          {{ analysis?.riskDerivative?.toFixed(4) || '0.0000' }}
+          {{ analysis?.metrics?.riskDerivative?.toFixed(4) || '0.0000' }}
         </p>
       </div>
     </div>

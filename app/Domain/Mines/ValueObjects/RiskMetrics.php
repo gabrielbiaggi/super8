@@ -12,7 +12,10 @@ final class RiskMetrics
         public readonly float $expectedUtility,
         public readonly float $kellyOptimalBet,
         public readonly string $recommendation,
-    ) {}
+        public readonly string $recommendationMessage,
+        public readonly float $recommendationConfidence,
+    ) {
+    }
 
     public function toArray(): array
     {
@@ -21,7 +24,11 @@ final class RiskMetrics
             'riskDerivative' => $this->riskDerivative,
             'expectedUtility' => $this->expectedUtility,
             'kellyOptimalBet' => $this->kellyOptimalBet,
-            'recommendation' => $this->recommendation,
+            'recommendation' => [
+                'action' => $this->recommendation,
+                'message' => $this->recommendationMessage,
+                'confidence' => $this->recommendationConfidence,
+            ],
         ];
     }
 

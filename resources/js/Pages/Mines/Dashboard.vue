@@ -27,7 +27,7 @@ const minesCount = ref(3);
 
 const overallRisk = computed(() => {
   if (!analysis.value) return 0;
-  return Math.min(100, (analysis.value.cumulativeRisk || 0) * 100);
+  return Math.min(100, (analysis.value.metrics?.cumulativeRisk || 0) * 100);
 });
 
 const probabilityColor = computed(() => {
@@ -179,24 +179,24 @@ onUnmounted(() => {
             
             <!-- Recommendation Card -->
             <div 
-              v-if="analysis?.recommendation"
+              v-if="analysis?.metrics?.recommendation"
               class="p-4 rounded-xl border-2 transition-all duration-500"
               :class="{
-                'bg-green-900/30 border-green-500 shadow-green-500/20 shadow-lg': analysis.recommendation.action === 'CONTINUAR',
-                'bg-yellow-900/30 border-yellow-500 shadow-yellow-500/20 shadow-lg': analysis.recommendation.action === 'CONSIDERAR',
-                'bg-orange-900/30 border-orange-500 shadow-orange-500/20 shadow-lg': analysis.recommendation.action === 'RISCO_MEDIO',
-                'bg-red-900/30 border-red-500 shadow-red-500/20 shadow-lg animate-pulse': analysis.recommendation.action === 'PARAR_RETIRAR'
+                'bg-green-900/30 border-green-500 shadow-green-500/20 shadow-lg': analysis.metrics.recommendation.action === 'CONTINUAR',
+                'bg-yellow-900/30 border-yellow-500 shadow-yellow-500/20 shadow-lg': analysis.metrics.recommendation.action === 'CONSIDERAR',
+                'bg-orange-900/30 border-orange-500 shadow-orange-500/20 shadow-lg': analysis.metrics.recommendation.action === 'RISCO_MEDIO',
+                'bg-red-900/30 border-red-500 shadow-red-500/20 shadow-lg animate-pulse': analysis.metrics.recommendation.action === 'PARAR_RETIRAR'
               }"
             >
               <div class="flex items-center gap-3">
                 <span class="text-3xl">
-                  {{ analysis.recommendation.action === 'CONTINUAR' ? '✅' : 
-                     analysis.recommendation.action === 'CONSIDERAR' ? '⚠️' : 
-                     analysis.recommendation.action === 'RISCO_MEDIO' ? '🟠' : '🛑' }}
+                  {{ analysis.metrics.recommendation.action === 'CONTINUAR' ? '✅' : 
+                     analysis.metrics.recommendation.action === 'CONSIDERAR' ? '⚠️' : 
+                     analysis.metrics.recommendation.action === 'RISCO_MEDIO' ? '🟠' : '🛑' }}
                 </span>
                 <div>
-                  <p class="text-white font-bold text-lg">{{ analysis.recommendation.action.replace('_', ' ') }}</p>
-                  <p class="text-slate-300 text-sm">{{ analysis.recommendation.message }}</p>
+                  <p class="text-white font-bold text-lg">{{ analysis.metrics.recommendation.action.replace('_', ' ') }}</p>
+                  <p class="text-slate-300 text-sm">{{ analysis.metrics.recommendation.message }}</p>
                 </div>
               </div>
             </div>

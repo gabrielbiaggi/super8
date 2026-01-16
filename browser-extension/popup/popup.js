@@ -18,6 +18,16 @@ document.addEventListener('DOMContentLoaded', () => {
     if (message.type === 'UPDATE_POPUP') {
       updateDisplay(message.payload);
     }
+    if (message.type === 'HEARTBEAT' || message.type === 'CONTENT_SCRIPT_CONNECTED') {
+       isConnected = true;
+       statusDot.classList.add('connected');
+       statusText.textContent = 'Sistema Online';
+       statusDot.style.background = '#10b981'; 
+       
+       // Force view switch immediately
+       gameActive.style.display = 'block';
+       noGame.style.display = 'none';
+    }
   });
 
   // Request current state from active tab
@@ -86,7 +96,23 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   openDashboardBtn.addEventListener('click', () => {
-    chrome.tabs.create({ url: 'http://localhost:8000/mines' });
+    chrome.tabs.create({ url: 'http://localhost:8002/mines' });
+  });
+
+  document.getElementById('forceDetect').addEventListener('click', () => {
+    statusText.textContent = 'Buscando jogo...';
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      if (tabs[0]) {
+        chrome.tabs.sendMessage(tabs[0].id, { type: 'FORCE_DETECT' }, (response) => {
+           if (response && response.success) {
+             statusText.textContent = 'Encontrado!';
+             setTimeout(() => window.close(), 1000); // Fecha popup se encontrar
+           } else {
+             statusText.textContent = 'Não encontrado';
+           }
+        });
+      }
+    });
   });
 
   // Check connection status periodically
